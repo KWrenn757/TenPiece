@@ -1,8 +1,8 @@
-const base='https://fbitkxvykcqdbtgaxdda.supabase.co',key='sb_publishable_OwlhIPCPKArqIFM7YkCy0Q_AyuaR2lm';
+const base='https://fbitkxvykcqdbtgaxdda.supabase.co',key='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZiaXRreHZ5a2NxZGJ0Z2F4ZGRhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwNzI2MTEsImV4cCI6MjExMzY0ODYxMX0.UcOANnjRD9j33k_n-mW3CdsSr52_yViws42sJIElrvc';
 const $=id=>document.getElementById(id), status=m=>$('status').textContent=m;
 let session=null,busy=false;
 async function request(path,method='GET',body,token,extra={}){
- const r=await fetch(base+path,{method,headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...extra},...(body?{body:JSON.stringify(body)}:{})});
+ const r=await fetch(base+path,{method,headers:{apikey:key,'Content-Type':'application/json',Authorization:'Bearer '+(token||key),...extra},...(body?{body:JSON.stringify(body)}:{})});
  const raw=await r.text();let data;try{data=raw?JSON.parse(raw):null}catch{throw Error('Unexpected server response.')}
  if(!r.ok)throw Error(data?.msg||data?.message||data?.error_description||'Request failed. Please try again.');
  return data;
