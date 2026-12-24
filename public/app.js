@@ -5,7 +5,7 @@ const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{retur
 const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 const icon={Home:'⌂',Explore:'⌕',Saved:'◇',Profile:'◉',Create:'＋'};
 let page='Home',filter='All pieces',query='',profile=read('tp.profile',{name:'Creator',handle:'creator',bio:''}),social=read('tp.social',{}),posts=[],urls=[],currentDraft=null,recStream=null,recorder=null,recordTimer=null,toastTimer;
-const demos=[{id:'demo-1',name:'TenPiece',handle:'tenpiece',caption:'The clock is ticking. What will you make with your ten seconds?',duration:8,src:'/media/first-piece.mp4',demo:true,created:0}];
+const demos=[];
 const dbPromise=new Promise((resolve,reject)=>{const req=indexedDB.open('tenpiece-local',1);req.onupgradeneeded=()=>req.result.createObjectStore('posts',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
 async function dbOp(mode,op){const db=await dbPromise;return new Promise((resolve,reject)=>{const t=db.transaction('posts',mode);const r=op(t.objectStore('posts'));t.oncomplete=()=>resolve(r.result);t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error||Error('Storage transaction cancelled'));})}
 async function load(){posts=await dbOp('readonly',s=>s.getAll());posts.sort((a,b)=>b.created-a.created)}
@@ -59,18 +59,18 @@ releaseCamera();const generation=cameraGeneration;const button=$('#camera');if(b
 try{
 const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:cameraFacing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:true});
 if(generation!==cameraGeneration||!composer.open||document.hidden){stream.getTracks().forEach(t=>t.stop());return}
-recStream=stream;error('');
+recStream=stream;error('');$('#dropzone').classList.add('hidden');
 $('#camera-panel').innerHTML='<div class="camera-panel"><video id="cam" autoplay muted playsinline></video><div class="form-actions"><button class="secondary" id="stop-camera">Close camera</button><button class="secondary" id="flip-camera">Switch camera</button><button class="primary" id="record">Start recording</button></div><p class="muted" id="timer">Ready · 10 seconds maximum</p></div>';
-$('#cam').srcObject=stream;$('#stop-camera').onclick=releaseCamera;$('#flip-camera').onclick=()=>{cameraFacing=cameraFacing==='user'?'environment':'user';startCamera()};
+$('#cam').srcObject=stream;$('#stop-camera').onclick=()=>{releaseCamera();$('#dropzone').classList.remove('hidden')};$('#flip-camera').onclick=()=>{cameraFacing=cameraFacing==='user'?'environment':'user';startCamera()};
 $('#record').onclick=()=>{if(recorder?.state==='recording'){recorder.stop();return}
 try{const chunks=[];const mime=['video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));const active=new MediaRecorder(stream,mime?{mimeType:mime}:{});recorder=active;
 active.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
 active.onerror=()=>{releaseCamera();error('Recording failed. Please try again.')};
 active.onstop=()=>{if(generation!==cameraGeneration)return;const blob=new Blob(chunks,{type:active.mimeType});releaseCamera();if(composer.open&&blob.size)selectFile(new File([blob],'camera.'+(blob.type.includes('mp4')?'mp4':'webm'),{type:blob.type}))};
 active.start();const start=performance.now();$('#record').textContent='Stop recording';$('#flip-camera').disabled=true;
-const tick=()=>{const el=$('#timer');if(el)el.textContent=Math.min(10,(performance.now()-start)/1000).toFixed(1)+' / 10 seconds'};tick();recordTimer=setInterval(tick,50);cameraTimeout=setTimeout(()=>{if(active.state==='recording')active.stop()},9750);
+const tick=()=>{const el=$('#timer');if(el)el.textContent=Math.min(10,(performance.now()-start)/1000).toFixed(1)+' / 10 seconds'};tick();recordTimer=setInterval(tick,50);cameraTimeout=setTimeout(()=>{if(active.state==='recording')active.stop()},10000);
 }catch(e){releaseCamera();error('Could not start recording. Try again.')}};
-}catch(err){if(generation===cameraGeneration){releaseCamera();error('Camera or microphone unavailable. You can upload a video instead.')}}}
+}catch(err){if(generation===cameraGeneration){releaseCamera();$('#dropzone')?.classList.remove('hidden');error('Camera or microphone unavailable. You can upload a video instead.')}}}
 
 async function renderTrim(d,maxLen){
  const v=document.createElement('video');v.src=d.url;v.preload='auto';v.muted=true;v.playsInline=true;
@@ -91,7 +91,7 @@ async function renderTrim(d,maxLen){
    return await Promise.race([output,new Promise((_,reject)=>setTimeout(()=>reject(Error('Video render timed out. Try a shorter clip.')),len*1000+6000))]);
  }finally{clearTimeout(timer);cancelAnimationFrame(raf);if(mr?.state==='recording')mr.stop();v.pause();stream?.getTracks().forEach(t=>t.stop());v.removeAttribute('src');v.load()}
 }
-async function publish(){const d=currentDraft;if(!d||d.busy)return;const v=$('#preview');v.pause();const button=$('#publish');d.busy=true;button.disabled=true;$('#cancel-draft').disabled=true;$('#replace').disabled=true;$('#start').disabled=true;$('#end').disabled=true;error('');try{let blob=d.file;let measured=d.duration;const needsTrim=d.start>.005||d.end<d.duration-.005||!validDuration(measured);if(needsTrim){if(!window.MediaRecorder)throw Error('This browser cannot trim video. Upload an already-trimmed video of ten seconds or less.');button.textContent='Rendering…';blob=await renderTrim(d,9.80);measured=await durationOf(blob);if(!validDuration(measured))throw Error('The rendered clip exceeds ten seconds. Shorten the selection slightly and retry.')}if(!validDuration(measured))throw Error('Only videos up to ten seconds can be published.');button.textContent='Saving…';await dbOp('readwrite',s=>s.put({id:crypto.randomUUID(),blob,duration:measured,caption:cleanCaption(d.caption),created:Date.now()}));await load();d.busy=false;composer.close();navigate('Home');toast('Your piece is published locally!')}catch(err){error(err.message||'Could not publish.');d.busy=false;button.disabled=false;button.textContent='Publish locally';$('#cancel-draft').disabled=false;$('#replace').disabled=false;$('#start').disabled=false;$('#end').disabled=false}}
+async function publish(){const d=currentDraft;if(!d||d.busy)return;const v=$('#preview');v.pause();const button=$('#publish');d.busy=true;button.disabled=true;$('#cancel-draft').disabled=true;$('#replace').disabled=true;$('#start').disabled=true;$('#end').disabled=true;error('');try{let blob=d.file;let measured=d.duration;const needsTrim=d.start>.005||d.end<d.duration-.005||!validDuration(measured);if(needsTrim){if(!window.MediaRecorder)throw Error('This browser cannot trim video. Upload an already-trimmed video of ten seconds or less.');button.textContent='Rendering…';blob=await renderTrim(d,LIMIT);measured=await durationOf(blob);if(!validDuration(measured))throw Error('The rendered clip exceeds ten seconds. Shorten the selection slightly and retry.')}if(!validDuration(measured))throw Error('Only videos up to ten seconds can be published.');button.textContent='Saving…';await dbOp('readwrite',s=>s.put({id:crypto.randomUUID(),blob,duration:measured,caption:cleanCaption(d.caption),created:Date.now()}));await load();d.busy=false;composer.close();navigate('Home');toast('Your piece is published locally!')}catch(err){error(err.message||'Could not publish.');d.busy=false;button.disabled=false;button.textContent='Publish locally';$('#cancel-draft').disabled=false;$('#replace').disabled=false;$('#start').disabled=false;$('#end').disabled=false}}
 try{await load();render()}catch(e){render();toast('Local video storage unavailable: '+e.message)}
 
 const syncTenPieceAudio = () => {
