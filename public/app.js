@@ -29,7 +29,7 @@ function closeDialog(d){if(d.open)d.close()}
 function showComments(id){const d=$('#comments');const p=[...posts,...demos].find(p=>p.id===id);if(!p)return;const st=state(id);d.innerHTML=`<header class="modal-head"><h2>Comments</h2><button class="close" aria-label="Close comments">×</button></header><div class="modal-body"><div id="commentlist">${st.comments.map(c=>`<div class="comment"><strong>@${html(c.handle)}</strong><p>${html(c.text)}</p></div>`).join('')||'<p class="muted">No comments yet.</p>'}</div><form id="commentform"><div class="field"><label for="commenttext">Add a comment</label><input id="commenttext" maxlength="300" required></div><button class="primary" type="submit">Post comment</button></form></div>`;$('.close',d).onclick=()=>d.close();$('#commentform',d).onsubmit=e=>{e.preventDefault();const text=$('#commenttext',d).value.trim();if(!text)return;st.comments.push({handle:profile.handle,text});save('tp.social',social);d.close();render();showComments(id)};if(!d.open)d.showModal()}
 function editProfile(){const d=$('#comments');d.innerHTML=`<header class="modal-head"><h2>Edit profile</h2><button class="close">×</button></header><form class="modal-body"><div class="field"><label for="displayname">Display name</label><input id="displayname" required maxlength="40" value="${html(profile.name)}"></div><div class="field"><label for="handle">Username</label><input id="handle" required pattern="[A-Za-z0-9_.]{2,24}" value="${html(profile.handle)}"></div><div class="field"><label for="bio">Bio</label><textarea id="bio" maxlength="160">${html(profile.bio)}</textarea></div><button class="primary">Save profile</button></form>`;$('.close',d).onclick=()=>d.close();$('form',d).onsubmit=e=>{e.preventDefault();profile={name:$('#displayname',d).value.trim()||'Creator',handle:$('#handle',d).value.trim(),bio:$('#bio',d).value.trim()};save('tp.profile',profile);d.close();render();toast('Profile saved')};d.showModal()}
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const n=b.dataset.nav;if(n){navigate(n);return}if(b.dataset.filter){filter=b.dataset.filter;render();return}if(b.dataset.topic){page='Explore';query=b.dataset.topic;render();return}
- const a=b.dataset.action,id=b.dataset.id;if(a==='create'){openComposer();return}if(a==='edit-profile'){editProfile();return}if(a==='mute'){const v=$('video',b.closest('.video-wrap'));v.muted=!v.muted;b.textContent=v.muted?'♩':'♫';return}if(a==='comment'){showComments(id);return}if(a==='like'||a==='save'){const st=state(id),key=a==='like'?'liked':'saved';st[key]=!st[key];save('tp.social',social);if(a==='save'&&page==='Saved'){render();return}b.classList.toggle('selected',st[key]);b.setAttribute('aria-pressed',st[key]);$('.symbol',b).textContent=a==='like'?(st[key]?'♥':'♡'):(st[key]?'◆':'◇');if(a==='like')b.lastElementChild.textContent=st[key]?1:0;return}
+ const a=b.dataset.action,id=b.dataset.id;if(a==='create'){openComposer();return}if(a==='edit-profile'){editProfile();return}if(a==='mute'){const v=$('video',b.closest('.video-wrap'));v.muted=!v.muted;v.volume=1;save('tp.sound',!v.muted);if(!v.muted)v.play().catch(()=>{});b.textContent=v.muted?'♩':'♫';return}if(a==='comment'){showComments(id);return}if(a==='like'||a==='save'){const st=state(id),key=a==='like'?'liked':'saved';st[key]=!st[key];save('tp.social',social);if(a==='save'&&page==='Saved'){render();return}b.classList.toggle('selected',st[key]);b.setAttribute('aria-pressed',st[key]);$('.symbol',b).textContent=a==='like'?(st[key]?'♥':'♡'):(st[key]?'◆':'◇');if(a==='like')b.lastElementChild.textContent=st[key]?1:0;return}
  if(a==='download'){const p=[...posts,...demos].find(p=>p.id===id);if(!p)return;const link=document.createElement('a');link.href=p.demo?p.src:URL.createObjectURL(p.blob);link.download=p.demo?'tenpiece-demo.mp4':('tenpiece-'+p.id+'.'+(p.blob.type.includes('mp4')?'mp4':'webm'));link.click();if(!p.demo)setTimeout(()=>URL.revokeObjectURL(link.href),60000);return}
  if(a==='delete'&&confirm('Delete this local piece?')){try{await dbOp('readwrite',s=>s.delete(id));await load();render();toast('Piece deleted')}catch(err){toast(err.message)}}
 });
@@ -70,3 +70,30 @@ async function renderTrim(d,maxLen){
 }
 async function publish(){const d=currentDraft;if(!d||d.busy)return;const v=$('#preview');v.pause();const button=$('#publish');d.busy=true;button.disabled=true;$('#cancel-draft').disabled=true;$('#replace').disabled=true;$('#start').disabled=true;$('#end').disabled=true;error('');try{let blob=d.file;let measured=d.duration;const needsTrim=d.start>.005||d.end<d.duration-.005||!validDuration(measured);if(needsTrim){if(!window.MediaRecorder)throw Error('This browser cannot trim video. Upload an already-trimmed video of ten seconds or less.');button.textContent='Rendering…';blob=await renderTrim(d,9.80);measured=await durationOf(blob);if(!validDuration(measured))throw Error('The rendered clip exceeds ten seconds. Shorten the selection slightly and retry.')}if(!validDuration(measured))throw Error('Only videos up to ten seconds can be published.');button.textContent='Saving…';await dbOp('readwrite',s=>s.put({id:crypto.randomUUID(),blob,duration:measured,caption:cleanCaption(d.caption),created:Date.now()}));await load();d.busy=false;composer.close();navigate('Home');toast('Your piece is published locally!')}catch(err){error(err.message||'Could not publish.');d.busy=false;button.disabled=false;button.textContent='Publish locally';$('#cancel-draft').disabled=false;$('#replace').disabled=false;$('#start').disabled=false;$('#end').disabled=false}}
 try{await load();render()}catch(e){render();toast('Local video storage unavailable: '+e.message)}
+
+const syncTenPieceAudio = () => {
+  document.querySelectorAll(".video-wrap").forEach(w => {
+    const v = w.querySelector("video");
+    const b = w.querySelector(".mute");
+    if (!v || !b) return;
+    if (v.dataset.audioReady) return;
+    v.dataset.audioReady = "1";
+    v.volume = 1;
+    v.muted = !read("tp.sound", false);
+    const sync = () => {
+      b.textContent = v.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";
+      b.setAttribute("aria-label", v.muted ? "Enable sound" : "Mute sound");
+    };
+    v.addEventListener("volumechange", sync);
+    v.addEventListener("click", () => {
+      if (v.paused) v.play().catch(() => {});
+    });
+    sync();
+  });
+};
+
+new MutationObserver(syncTenPieceAudio).observe(
+  document.getElementById("app"),
+  {childList:true,subtree:true}
+);
+syncTenPieceAudio();
